@@ -189,6 +189,77 @@ No new findings. The release image goes from 34 reachable vulnerabilities to
   failed since 2026-11-25. That is an upstream-availability check tracked in
   #47 and is unrelated to this reconcile.
 
-## Branch deletion evidence
+## Landing
 
-Recorded at deletion time in the "Deletion log" section below.
+#48 (the integration branch) was merged into main as `c91cb0a` with a merge
+commit after all its checks passed: CI on pull_request and push, DCO, and
+`vulncheck`, which logged `go.mod toolchain=go1.27.4, go env
+GOVERSION=go1.27.4` and "No vulnerabilities found". GitHub marked #32–#46
+as merged, and each PR has a verdict comment linking this document.
+
+### Incident: #49 merged before its checks finished
+
+The repository settings and the ruleset were meant to come after #48. In the
+meantime the new dependabot.yml opened #49 (maven group, examples/signing-asice) and the
+new auto-merge workflow ran `gh pr merge --auto` on it. Main had no required
+checks at that point, so gh merged it at once (`3bb1a05`, 15 checks still
+pending). The ruleset "main: required CI" (id 28321802) was created
+immediately afterwards and now blocks this. #50, which arrived at the same
+time, shows `BLOCKED` until its checks pass. The #49 change (slf4j-nop
+2.0.20, maven-jar-plugin 3.5.1, maven-dependency-plugin 3.11.0) was checked
+afterwards: `mvn -q -B package` in examples/signing-asice exits 0, and CI on
+main runs on it. Lesson: create required checks before the workflow that
+enables auto-merge.
+
+Ruleset "main: required CI": the default branch, no deletion, no force-push,
+and 20 required checks (lint, test, vulncheck, build x4, licenses, gitleaks,
+spec-pins, arch-trace, pii-logging-grep, python, docker, egress-blocked,
+eudi-conformance, demo-e2e, docs, idp-e2e, dco), not strict. The repository
+admin role can bypass it.
+
+## Deletion log
+
+`git cherry` was taken right before deletion. Every deleted branch is
+either an ancestor of main (no output) or the wip branch, whose drop is
+recorded above.
+
+```
+$ date -u; git rev-parse --short origin/main
+2026-11-29T05:11:32Z
+3bb1a05
+$ git cherry -v origin/main origin/dependabot/github_actions/actions/setup-go-7.1.0   # tip be376fa, merged into main: no
++ be376fa6825f4d5ffdc4ca3203e92d4daf6147d5 build(deps): bump actions/setup-go from 5.6.0 to 7.1.0
+$ git cherry -v origin/main origin/dependabot/github_actions/actions/upload-artifact-7.0.2   # tip 047fcce, merged into main: no
++ 047fccebec43ad6a55b8af5e77b4545211fb5a69 build(deps): bump actions/upload-artifact from 4.6.2 to 7.0.2
+$ git cherry -v origin/main origin/dependabot/github_actions/docker/setup-qemu-action-4.4.0   # tip 3bb5194, merged into main: no
++ 3bb5194b71bf1bf3eaa906408a1edcd3043ded6e build(deps): bump docker/setup-qemu-action from 3.7.0 to 4.4.0
+$ git cherry -v origin/main origin/dependabot/github_actions/github-actions-9b5c32f757   # tip fb70226, merged into main: no
++ fb70226155b249cf7b51c63ecbe29ac6270039d1 build(deps): bump pypa/gh-action-pypi-publish
+$ git cherry -v origin/main origin/dependabot/github_actions/goreleaser/goreleaser-action-7.3.0   # tip bb1f4ac, merged into main: no
++ bb1f4ac79996fab32ddcf3b1894980223f7e96e1 build(deps): bump goreleaser/goreleaser-action from 6.4.0 to 7.3.0
+$ git cherry -v origin/main origin/dependabot/pip/examples/django/pytest-9.2.0   # tip 2d27d51, merged into main: yes
+$ git cherry -v origin/main origin/feat/final-pass   # tip a0dbf1c, merged into main: yes
+$ git cherry -v origin/main origin/feat/full-build   # tip a3ae156, merged into main: yes
+$ git cherry -v origin/main origin/reconcile/2026-11-29   # tip 1e9ab95, merged into main: yes
+$ git cherry -v origin/main origin/wip/full-build-checkpoint-2026-11-21   # tip a9f4e2b, merged into main: no
++ a9f4e2b727e268936d43572fd355b271e5c8540e wip: checkpoint – periodic sweep of expired codes and signing jobs (privacy audit F1/F2)
+```
+
+Deleted: `feat/final-pass` (#46), `feat/full-build` (#31, merged
+earlier), `reconcile/2026-11-29` (#48),
+`dependabot/pip/examples/django/pytest-9.2.0` (#42, left by Dependabot),
+`wip/full-build-checkpoint-2026-11-21` (dropped, see above). Dependabot
+removed its other branches when the PRs merged.
+
+### Kept
+
+Kept: these branches and PRs were opened by the new dependabot.yml after
+reconcile, and none of them is in the reconcile set.
+
+| PR | Branch | Reason kept |
+|---|---|---|
+| #50 | dependabot/github_actions/github-actions-9b5c32f757 | Minor group (pypa/gh-action-pypi-publish 1.14.3); auto-merges once the required checks pass |
+| #51 | dependabot/github_actions/goreleaser/goreleaser-action-7.3.0 | Major, needs a manual breaking-change review |
+| #52 | dependabot/github_actions/actions/setup-go-7.1.0 | Major, needs a manual review. setup-go >= v6 reads the go.mod toolchain line directly; the vulncheck job's drift check covers it |
+| #53 | dependabot/github_actions/docker/setup-qemu-action-4.4.0 | Major, needs a manual review |
+| #54 | dependabot/github_actions/actions/upload-artifact-7.0.2 | Major, needs a manual review |
