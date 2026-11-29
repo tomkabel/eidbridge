@@ -26,24 +26,25 @@ if [ "${BOGUS_PIN:-false}" = "true" ]; then
 	expected="sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 fi
 
-# Pin every certificate the server presents. Like internal/tlspin, any match
-# in the chain passes, so a pinned intermediate survives a leaf renewal.
-work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
-openssl s_client -connect "$host:443" -servername "$host" -showcerts </dev/null 2>/dev/null |
-	awk -v d="$work" '/-----BEGIN CERTIFICATE-----/{n++; in_cert=1} in_cert{print > (d "/c" n ".pem")} /-----END CERTIFICATE-----/{in_cert=0}'
+# The verdict comes from `eidbridge doctor`, which runs internal/tlspin
+# against the TLS-verified chain (system roots, hostname): any certificate of
+# that chain may match, so a pinned intermediate survives a leaf renewal,
+# while a stray pinned certificate sent beside an unrelated chain does not.
+pins="$(printf '%s\n' "$expected" | paste -sd, -)"
+flag=""
+[ "$env" = "demo" ] && flag="--demo"
+# shellcheck disable=SC2086 # $flag is empty or one word
+if out="$(EIDBRIDGE_SMARTID_TLS_PINS="$pins" go run ./cmd/eidbridge $flag doctor 2>&1)"; then
+	echo "pin OK $host"
+	printf '%s\n' "$out"
+	exit 0
+fi
 
-observed=""
-for c in "$work"/c*.pem; do
-	[ -f "$c" ] || continue
-	pin="sha256/$(openssl x509 -in "$c" -pubkey -noout |
-		openssl pkey -pubin -outform der |
-		openssl dgst -sha256 -binary | base64)"
-	observed="$observed $pin"
-	if printf '%s\n' "$expected" | grep -qxF "$pin"; then
-		echo "pin OK $host ($pin)"
-		exit 0
-	fi
-done
-echo "pin MISMATCH host=$host observed=$(echo "$observed" | sed 's/^ //' | tr ' ' ',') expected=$(printf '%s' "$expected" | tr '\n' ',')"
+# Mismatch or error: show what the server presents so the maintainer can
+# compare (informational only; pin from a network without TLS interception).
+observed="$(openssl s_client -connect "$host:443" -servername "$host" -showcerts </dev/null 2>/dev/null |
+	awk '/-----BEGIN CERTIFICATE-----/{c=""; in_cert=1} in_cert{c=c $0 "\n"} /-----END CERTIFICATE-----/{in_cert=0; printf "%s", c | "openssl x509 -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | base64 | sed s,^,sha256/,"; close("openssl x509 -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | base64 | sed s,^,sha256/,")}' |
+	paste -sd, -)"
+echo "pin MISMATCH host=$host presented=$observed expected=$pins"
+printf '%s\n' "$out"
 exit 1
