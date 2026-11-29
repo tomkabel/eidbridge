@@ -5,7 +5,7 @@ GOBIN_DIR ?= $(shell go env GOPATH)/bin
 LDFLAGS := -s -w -X $(MODULE)/internal/version.Version=$(VERSION)
 PLATFORMS := linux/amd64 linux/arm64 darwin/amd64 darwin/arm64
 
-.PHONY: fmt-check vet test build cross licenses licenses-report spec-pins arch-trace gitleaks image sbom check clean
+.PHONY: fmt-check vet test build cross licenses licenses-report spec-pins arch-trace gitleaks vulncheck image sbom check clean
 
 fmt-check:
 	@out="$$(gofmt -l .)"; \
@@ -50,6 +50,12 @@ arch-trace:
 
 gitleaks:
 	$(GOBIN_DIR)/gitleaks git --redact --no-banner .
+
+# Reachable vulnerabilities in the code and in the stdlib of the toolchain
+# that builds it (the go.mod toolchain line).
+GOVULNCHECK_VERSION ?= v1.10.0
+vulncheck:
+	go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...
 
 image:
 	docker build -t eidbridge:local --build-arg VERSION=$(VERSION) .
