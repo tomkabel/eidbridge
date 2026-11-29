@@ -180,9 +180,13 @@ No new findings. The release image goes from 34 reachable vulnerabilities to
 
 ## Residual risks and follow-ups
 
-- The `arch-trace` mermaid gate runs `npx --yes @mermaid-js/mermaid-cli`
-  without a version (12.2.0 today), which makes it nondeterministic. It
-  flaked on #33. Pinning it is the fix.
+- The `arch-trace` mermaid gate ran `npx --yes @mermaid-js/mermaid-cli`
+  without a version, which made it nondeterministic; it flaked on #33.
+  Resolved afterwards: both mermaid gates pin mermaid-cli 12.2.0
+  (`MERMAID_CLI_VERSION`) and render with an installed Chrome. Without that,
+  even the pinned release pulled a newer puppeteer, which wanted
+  chrome-headless-shell 157 and then 158 on the same day. Puppeteer itself
+  still floats, because no lockfile pins it.
 - Operator RSA keys above 4096 bits would be rejected by go-jose >= 4.1.6
   relying parties; `loadKeyFile` could refuse them at startup.
 - The nightly "Live demo upstream check" workflow (not part of ci.yml) has
@@ -263,3 +267,11 @@ reconcile, and none of them is in the reconcile set.
 | #52 | dependabot/github_actions/actions/setup-go-7.1.0 | Major, needs a manual review. setup-go >= v6 reads the go.mod toolchain line directly; the vulncheck job's drift check covers it |
 | #53 | dependabot/github_actions/docker/setup-qemu-action-4.4.0 | Major, needs a manual review |
 | #54 | dependabot/github_actions/actions/upload-artifact-7.0.2 | Major, needs a manual review |
+
+Follow-up, same day: #50 auto-merged after all 40 checks passed, which
+confirms the auto-merge path works. #51–#54 were reviewed by hand. Every
+change in them is Node 24/ESM, plus setup-go v6's own handling of the
+toolchain line. The inputs we pass are unchanged. CI passed on each one, and
+for the tag-only release actions (goreleaser-action v7, setup-qemu v4),
+`goreleaser check` and `goreleaser release --snapshot --clean` (v2.14.0)
+passed locally. All four are merged, with verdict comments.
