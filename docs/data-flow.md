@@ -1,6 +1,6 @@
 # Personal data flow
 
-This page lists every piece of personal data eidbridge receives, holds, emits and discards, so an integrator can use it in their own records of processing and DPIA. It describes the code on the `feat/full-build` branch. It is not legal advice and makes no role determination for your deployment; see [legal stance](legal.md). Security controls are in [security](security.md).
+This page lists every piece of personal data eidbridge receives, holds, emits and discards, so an integrator can use it in their own records of processing and DPIA. It describes the code on `main`. It is not legal advice and makes no role determination for your deployment; see [legal stance](legal.md). Security controls are in [security](security.md).
 
 ## Roles
 

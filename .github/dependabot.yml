@@ -56,7 +56,7 @@ updates:
         update-types: [minor, patch]
 
   - package-ecosystem: maven
-    directories: [/keycloak-spi, /examples/signing-asice]
+    directories: [/integrations/keycloak, /examples/signing-asice]
     schedule: {interval: weekly}
     groups:
       maven:
