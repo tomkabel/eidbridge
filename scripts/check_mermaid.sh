@@ -2,7 +2,17 @@
 # Render every mermaid block in the given Markdown files; fail on a parse error.
 set -eu
 tmp=$(mktemp -d)
-printf '{"args":["--no-sandbox"]}' > "$tmp/p.json"
+# Prefer an installed Chrome/Chromium (same order as tools/check-arch-trace):
+# puppeteer's own browser download follows puppeteer's floating version.
+chrome=""
+for c in chromium google-chrome-stable google-chrome; do
+  if command -v "$c" >/dev/null 2>&1; then chrome=$(command -v "$c"); break; fi
+done
+if [ -n "$chrome" ]; then
+  printf '{"args":["--no-sandbox"],"executablePath":"%s"}' "$chrome" > "$tmp/p.json"
+else
+  printf '{"args":["--no-sandbox"]}' > "$tmp/p.json"
+fi
 n=0
 for f in "$@"; do
   python3 -c "
@@ -14,7 +24,7 @@ for i,m in enumerate(re.findall(r'(?:~~~|\`\`\`)mermaid\n(.*?)(?:~~~|\`\`\`)',d,
 done
 for m in "$tmp"/*.mmd; do
   [ -e "$m" ] || continue
-  npx --yes @mermaid-js/mermaid-cli -p "$tmp/p.json" -i "$m" -o "$m.svg" >/dev/null
+  npx --yes @mermaid-js/mermaid-cli@"${MERMAID_CLI_VERSION:-12.2.0}" -p "$tmp/p.json" -i "$m" -o "$m.svg" >/dev/null
   n=$((n+1))
 done
 echo "mermaid: $n diagram(s) rendered"

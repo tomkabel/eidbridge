@@ -4,7 +4,7 @@
 Exit 0 only when all findings resolve and every editorial gate passes.
 Usage: tools/check-arch-trace [--json] [--skip-mermaid]
 """
-import json, re, shutil, subprocess, sys, tempfile
+import json, os, re, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -158,7 +158,7 @@ def g_mermaid(a, _):
     if not blocks:
         return False, "no mermaid block"
     mmdc = shutil.which("mmdc")
-    cmd = [mmdc] if mmdc else (["npx", "--yes", "@mermaid-js/mermaid-cli"] if shutil.which("npx") else None)
+    cmd = [mmdc] if mmdc else (["npx", "--yes", "@mermaid-js/mermaid-cli@" + os.environ.get("MERMAID_CLI_VERSION", "12.2.0")] if shutil.which("npx") else None)
     if not cmd:
         return False, "mmdc/npx unavailable: NOT RUN"
     with tempfile.TemporaryDirectory() as d:
