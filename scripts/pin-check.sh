@@ -31,10 +31,18 @@ fi
 # that chain may match, so a pinned intermediate survives a leaf renewal,
 # while a stray pinned certificate sent beside an unrelated chain does not.
 pins="$(printf '%s\n' "$expected" | paste -sd, -)"
+if [ -z "$pins" ]; then
+	# An empty list would resolve to "disabled" and pass without a pin check.
+	echo "no pins in $pinfile"
+	exit 2
+fi
 flag=""
 [ "$env" = "demo" ] && flag="--demo"
 # shellcheck disable=SC2086 # $flag is empty or one word
-if out="$(EIDBRIDGE_SMARTID_TLS_PINS="$pins" go run ./cmd/eidbridge $flag doctor 2>&1)"; then
+# Force the environment so an inherited EIDBRIDGE_SMARTID_ENV=mock cannot make
+# doctor skip the upstream, and require an explicit "pin ok" result line.
+if out="$(EIDBRIDGE_SMARTID_ENV="$env" EIDBRIDGE_SMARTID_TLS_PINS="$pins" go run ./cmd/eidbridge $flag doctor 2>&1)" &&
+	printf '%s\n' "$out" | grep -q "^smartid .* $host .* pin ok "; then
 	echo "pin OK $host"
 	printf '%s\n' "$out"
 	exit 0
