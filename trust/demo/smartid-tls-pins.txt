@@ -1,0 +1,10 @@
+# SPKI SHA-256 pins for sid.demo.sk.ee, one per line. Any certificate of the
+# presented chain may match (same rule as internal/tlspin).
+# Observed 2026-11-29 from a network without TLS interception (chain ends at
+# the public DigiCert Global Root G2) and confirmed by the live-demo workflow
+# on a GitHub-hosted runner.
+# Leaf CN=sid.demo.sk.ee, valid 2026-10-08 to 2027-03-21:
+sha256/Ps1Im3KeB0Q4AlR+/J9KFd/MOznaARdwo4gURPCLaVA=
+# Intermediate CN=DigiCert Global G2 TLS RSA SHA256 2020 CA1, valid to 2031-03-29
+# (survives a leaf renewal under the same CA):
+sha256/Wec45nQiFwKvHtuHxSAMGkt19k+uPSw9JlEkxhvYPHk=

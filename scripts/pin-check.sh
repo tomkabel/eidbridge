@@ -26,14 +26,24 @@ if [ "${BOGUS_PIN:-false}" = "true" ]; then
 	expected="sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 fi
 
-observed="sha256/$(openssl s_client -connect "$host:443" -servername "$host" </dev/null 2>/dev/null |
-	openssl x509 -pubkey -noout |
-	openssl pkey -pubin -outform der |
-	openssl dgst -sha256 -binary | base64)"
+# Pin every certificate the server presents. Like internal/tlspin, any match
+# in the chain passes, so a pinned intermediate survives a leaf renewal.
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+openssl s_client -connect "$host:443" -servername "$host" -showcerts </dev/null 2>/dev/null |
+	awk -v d="$work" '/-----BEGIN CERTIFICATE-----/{n++; in_cert=1} in_cert{print > (d "/c" n ".pem")} /-----END CERTIFICATE-----/{in_cert=0}'
 
-if printf '%s\n' "$expected" | grep -qxF "$observed"; then
-	echo "pin OK $host"
-	exit 0
-fi
-echo "pin MISMATCH host=$host observed=$observed expected=$(printf '%s' "$expected" | tr '\n' ',')"
+observed=""
+for c in "$work"/c*.pem; do
+	[ -f "$c" ] || continue
+	pin="sha256/$(openssl x509 -in "$c" -pubkey -noout |
+		openssl pkey -pubin -outform der |
+		openssl dgst -sha256 -binary | base64)"
+	observed="$observed $pin"
+	if printf '%s\n' "$expected" | grep -qxF "$pin"; then
+		echo "pin OK $host ($pin)"
+		exit 0
+	fi
+done
+echo "pin MISMATCH host=$host observed=$(echo "$observed" | sed 's/^ //' | tr ' ' ',') expected=$(printf '%s' "$expected" | tr '\n' ',')"
 exit 1

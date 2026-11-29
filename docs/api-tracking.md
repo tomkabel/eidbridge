@@ -26,7 +26,7 @@ The weekly review is manual: compare each pinned page's hash, record new hashes 
 
 ## Nightly workflow
 
-`.github/workflows/live-demo.yml` runs `scripts/pin-check.sh demo` and `EIDBRIDGE_LIVE=1 go test -run TestLive ./...` against the public demo (using SK's automated testing interface, no human). On failure it opens one issue labelled `upstream-change` (or comments on the open one) with the run link and step names only. A run with the `bogus_pin` input simulates a pin mismatch to test the issue path. **Status:** committed, not yet run on GitHub (running it is a repository action for the owner).
+`.github/workflows/live-demo.yml` runs `scripts/pin-check.sh demo` and `EIDBRIDGE_LIVE=1 go test -run TestLive ./...` against the public demo (using SK's automated testing interface, no human). On failure it opens one issue labelled `upstream-change` (or comments on the open one) with the run link and step names only. A run with the `bogus_pin` input simulates a pin mismatch to test the issue path. **Status:** runs nightly on GitHub; the pin step passes since `trust/demo/smartid-tls-pins.txt` landed (#47).
 
 Each upstream change gets an issue from `.github/ISSUE_TEMPLATE/upstream-change.md` and a `CHANGELOG.md` "Upstream compatibility" entry.
 
@@ -59,4 +59,4 @@ Record the date, commit and outcome of each drill in the release deviation table
 |---|---|---|---|---|
 | RFC 9700 sender-constrained tokens | Deviation | `docs/conformance.md` | Opaque 5-minute tokens accepted only by the bridge's userinfo | Maintainer: revisit if third-party resource servers appear |
 | OIDC Core optional `nonce`/`acr_values` | Deviation (stricter) | `internal/oidc` tests | Clients must send `nonce` | — |
-| TLS pins for the demo RP API | Not run | ADR 0001 | Pins unobserved from the development network | Maintainer: run `pin-check.sh demo` from a normal network |
+| TLS pins for the demo RP API | Done 2026-11-29 | ADR 0001, #47 | Leaf and intermediate pins in `trust/demo/smartid-tls-pins.txt`, observed off-proxy and checked nightly | None |
