@@ -1,17 +1,64 @@
 version: 2
+# One grouped PR per ecosystem (and per example directory for pip) for minor
+# and patch updates. A major update stays out of the group and comes as its
+# own PR. .github/workflows/dependabot-automerge.yml enables auto-merge for
+# minor/patch PRs only, so majors are always merged by hand after the
+# breaking-change review (see docs/review/reconcile-2026-11-29.md).
 updates:
   - package-ecosystem: gomod
     directory: /
     schedule: {interval: weekly}
+    groups:
+      gomod:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
   - package-ecosystem: github-actions
     directory: /
     schedule: {interval: weekly}
+    groups:
+      github-actions:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  # / builds the bridge image and the goreleaser CA stage; examples/demo-rp
+  # has its own Go builder image that must move with the go.mod toolchain.
   - package-ecosystem: docker
-    directory: /
+    directories: [/, /examples/demo-rp]
     schedule: {interval: weekly}
+    groups:
+      docker:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
   - package-ecosystem: pip
-    directories: [/examples/django, /examples/fastapi, /python]
+    directory: /examples/django
     schedule: {interval: weekly}
+    groups:
+      pip-django:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: pip
+    directory: /examples/fastapi
+    schedule: {interval: weekly}
+    groups:
+      pip-fastapi:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: pip
+    directory: /python
+    schedule: {interval: weekly}
+    groups:
+      pip-python:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
   - package-ecosystem: maven
-    directory: /keycloak-spi
+    directories: [/keycloak-spi, /examples/signing-asice]
     schedule: {interval: weekly}
+    groups:
+      maven:
+        patterns: ["*"]
+        update-types: [minor, patch]
