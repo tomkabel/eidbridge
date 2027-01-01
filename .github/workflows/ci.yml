@@ -161,6 +161,47 @@ jobs:
           echo "size=$size user=$user"
           if [ "$size" -gt 20000000 ]; then echo "image larger than 20000000 bytes"; exit 1; fi
           case "$user" in ""|0|root|0:*|root:*) echo "image runs as root"; exit 1;; esac
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: "~> v2"
+          args: check
+      - name: build mock source and release images without publishing
+        run: |
+          docker build -f Dockerfile.mock -t eidbridge-mock:ci .
+          context="$(mktemp -d)"
+          trap 'rm -rf "$context"' EXIT
+          for arch in amd64 arm64; do
+            mkdir -p "$context/linux/$arch"
+            CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -o "$context/linux/$arch/eidbridge-mock" ./cmd/eidbridge-mock
+            docker build --platform "linux/$arch" -f "$PWD/Dockerfile.mock.goreleaser" -t "eidbridge-mock:release-$arch" "$context"
+          done
+      - name: smoke mock images as nonroot with generated CA and loopback guard
+        run: |
+          work="$(mktemp -d)"
+          name=eidbridge-mock-ci
+          trap 'docker logs --tail 100 "$name" 2>/dev/null || true; docker rm -f "$name" >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
+          for image in eidbridge-mock:ci eidbridge-mock:release-amd64; do
+            user="$(docker image inspect "$image" --format '{{.Config.User}}')"
+            [ "$user" = '65532:65532' ]
+            rc=0
+            docker run --rm "$image" --listen 0.0.0.0:8090 > "$work/refusal.log" 2>&1 || rc=$?
+            [ "$rc" = 2 ]
+            grep -q 'without --allow-remote' "$work/refusal.log"
+            docker run -d --network host --read-only --cap-drop ALL --name "$name" \
+              --tmpfs /state:rw,mode=0700,uid=65532,gid=65532 "$image" \
+              --listen 127.0.0.1:18090 --ca-out /state/ca.pem --auto PNOEE-40404040009-MOCK-Q
+            for attempt in $(seq 1 30); do
+              if curl -fsS http://127.0.0.1:18090/_mock/sessions > "$work/sessions.json"; then break; fi
+              sleep 1
+            done
+            curl -fsS http://127.0.0.1:18090/_mock/sessions | jq -e '.pending == []'
+            docker cp "$name:/state/ca.pem" "$work/ca.pem"
+            [ "$(grep -c 'BEGIN CERTIFICATE' "$work/ca.pem")" = 2 ]
+            docker rm -f "$name"
+          done
 
   egress-blocked:
     # NFR-004: every method's fixture login succeeds with only loopback.
@@ -228,5 +269,5 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - name: Keycloak (two majors), authentik, Zitadel against the bridge fixture
+      - name: Keycloak (two majors), authentik, Zitadel against the standalone mock
         run: go test -tags e2e -count=1 -v ./test/e2e/...

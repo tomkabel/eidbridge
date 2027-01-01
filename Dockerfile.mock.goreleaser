@@ -1,0 +1,14 @@
+# Used only by the owner-triggered release workflow. GoReleaser supplies the
+# matching Linux binary under $TARGETPLATFORM/ for each image architecture.
+FROM scratch
+ARG TARGETPLATFORM
+ARG VERSION=dev
+LABEL org.opencontainers.image.title="eidbridge-mock" \
+      org.opencontainers.image.description="Offline Smart-ID RP API mock. Synthetic test identities and generated test certificates only; not a production identity service." \
+      org.opencontainers.image.licenses="MIT OR Apache-2.0" \
+      org.opencontainers.image.source="https://github.com/tomkabel/eidbridge" \
+      org.opencontainers.image.version="${VERSION}"
+COPY $TARGETPLATFORM/eidbridge-mock /eidbridge-mock
+USER 65532:65532
+EXPOSE 8090
+ENTRYPOINT ["/eidbridge-mock"]

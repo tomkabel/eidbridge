@@ -1,18 +1,23 @@
 #!/bin/sh
 # NFR-004: run the fixture logins of every method with no network except
-# loopback. Builds the integration test binary, then runs it inside a new
+# loopback, including the real IdP harness with a standalone mock. Builds the
+# integration test binaries, then runs them inside a new
 # network namespace (needs root or `sudo`; CI runs it with sudo).
 set -eu
+unset EIDBRIDGE_LIVE EIDBRIDGE_CAPTURE
 cd "$(dirname "$0")/.."
 work=$(mktemp -d)  # 0700: the inner script and binary run as root
 trap 'rm -rf "$work"' EXIT
 bin="$work/eidbridge-integration.test"
 go test -c -o "$bin" ./cmd/eidbridge
-# Warm the module and build caches for the eidbridge-mock build that
-# TestBridgeAgainstStandaloneMockBinary runs offline.
-go build -buildvcs=false -o "$work/eidbridge-mock" ./cmd/eidbridge-mock
+harness="$work/eidbridge-harness.test"
+go test -tags e2e -c -o "$harness" ./test/e2e
+# Warm both child builds, including the compiler/linker and module caches,
+# before isolation. The harness rebuilds these from the warm caches offline.
+go build -buildvcs=false -o "$work/" ./cmd/eidbridge ./cmd/eidbridge-mock
 cat > "$work/eidbridge-egress-inner.sh" <<EOF
 set -eu
+export GOPROXY=off GOSUMDB=off
 python3 - <<'PY'
 import fcntl, socket, struct
 s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -32,6 +37,12 @@ rc=0
 "$bin" -test.count=1 -test.v -test.run 'Login|Wallet|EUDI|WebEID|Signing|Mock|MobileID|Discovery|Headers' > "$work/eidbridge-egress.out" 2>&1 || rc=\$?
 grep -E '^(--- |PASS|FAIL|ok)' "$work/eidbridge-egress.out"
 [ \$rc = 0 ] || tail -n 60 "$work/eidbridge-egress.out"
+cd "$PWD/test/e2e"
+harness_rc=0
+"$harness" -test.count=1 -test.v -test.run '^TestStandaloneMock' > "$work/eidbridge-harness.out" 2>&1 || harness_rc=\$?
+grep -E '^(--- |PASS|FAIL|ok)' "$work/eidbridge-harness.out"
+[ \$harness_rc = 0 ] || tail -n 100 "$work/eidbridge-harness.out"
+[ \$harness_rc = 0 ] || rc=\$harness_rc
 exit \$rc
 EOF
 if [ "$(id -u)" = 0 ]; then
