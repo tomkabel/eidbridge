@@ -8,10 +8,12 @@ chrome=""
 for c in chromium google-chrome-stable google-chrome; do
   if command -v "$c" >/dev/null 2>&1; then chrome=$(command -v "$c"); break; fi
 done
+# CI Chromium startup can exceed Puppeteer's 30s WebSocket endpoint wait.
+# Allow up to 120s for launch with either browser source.
 if [ -n "$chrome" ]; then
-  printf '{"args":["--no-sandbox"],"executablePath":"%s"}' "$chrome" > "$tmp/p.json"
+  printf '{"args":["--no-sandbox"],"timeout":120000,"executablePath":"%s"}' "$chrome" > "$tmp/p.json"
 else
-  printf '{"args":["--no-sandbox"]}' > "$tmp/p.json"
+  printf '{"args":["--no-sandbox"],"timeout":120000}' > "$tmp/p.json"
 fi
 n=0
 for f in "$@"; do
