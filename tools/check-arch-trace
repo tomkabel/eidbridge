@@ -167,7 +167,7 @@ def g_mermaid(a, _):
             src.write_text(b)
             pj = Path(d, "p.json")
             chrome = next((c for c in ("chromium", "google-chrome-stable", "google-chrome") if shutil.which(c)), None)
-            pj.write_text(json.dumps({"args": ["--no-sandbox"], **({"executablePath": shutil.which(chrome)} if chrome else {})}))
+            pj.write_text(json.dumps({"args": ["--no-sandbox"], "timeout": 120000, **({"executablePath": shutil.which(chrome)} if chrome else {})}))
             r = subprocess.run(cmd + ["-p", str(pj), "-i", str(src), "-o", str(out)], capture_output=True, text=True, timeout=240)
             if r.returncode or not out.exists():
                 return False, "render failed: " + (r.stderr or r.stdout)[-200:]
