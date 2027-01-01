@@ -15,7 +15,7 @@ e2e: PASSED on 2026-11-20 against both images below (`GOTOOLCHAIN=local go test 
 
 ## Install
 
-1. Build: `mvn -q -f integrations/keycloak/pom.xml verify` (Java 17+, Maven 3.9+). The jar is `integrations/keycloak/target/eidbridge-keycloak.jar`; it targets Java 17 bytecode and is built against Keycloak 26.8.2 with all Keycloak dependencies `provided`.
+1. Build: `mvn -q -f integrations/keycloak/pom.xml verify` (Java 17+, Maven 3.9+). The jar is `integrations/keycloak/target/eidbridge-keycloak.jar`; it targets Java 17 bytecode and is built against Keycloak 26.8.3 with all Keycloak dependencies `provided`.
 2. Copy it to `/opt/keycloak/providers/` (or `$KC_HOME/providers/`).
 3. Run `kc.sh build` (the official container image: build a derived image that runs it, or use `start-dev`, which builds on start), then start Keycloak.
 
