@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -29,9 +30,53 @@ func TestUserinfoFromSealedAccessToken(t *testing.T) {
 		t.Fatalf("%d %v", st, m)
 	}
 	// No server-side claim cache: the token is self-contained and opaque.
-	raw, _ := base64.RawURLEncoding.DecodeString(tr.AccessToken)
-	if strings.Contains(string(raw), "OK") || strings.Contains(string(raw), "basic") || raw[0] != atFormat {
-		t.Fatal("access token is not sealed")
+	raw, err := base64.RawURLEncoding.DecodeString(tr.AccessToken)
+	if err != nil {
+		t.Fatalf("decode access token: %v", err)
+	}
+	const headerLen = 1 + 2 + 12      // format, key version and nonce
+	const minLen = headerLen + 1 + 16 // nonempty ciphertext and authentication tag
+	if len(raw) < minLen {
+		t.Fatalf("access token envelope has %d bytes, want at least %d", len(raw), minLen)
+	}
+	if raw[0] != atFormat {
+		t.Fatalf("access token format = %d, want %d", raw[0], atFormat)
+	}
+	payload, err := e.p.sealer.open(tr.AccessToken)
+	if err != nil {
+		t.Fatalf("open access token: %v", err)
+	}
+	if payload.ClientID != "basic" || payload.Epoch != e.p.sealer.Epoch() ||
+		payload.Family == "" || !e.codes.FamilyActive(payload.Family) {
+		t.Fatalf("unexpected access token bindings: %+v", payload)
+	}
+	life := e.p.cfg.AccessTokenTTL
+	if payload.IAT != e.clk.Now().Unix() || payload.EXP != e.clk.Now().Add(life).Unix() ||
+		payload.Deadline != int64(e.clk.Mono()+life) {
+		t.Fatalf("unexpected access token lifetime: %+v", payload)
+	}
+	if !reflect.DeepEqual(payload.Claims, m) || !reflect.DeepEqual(payload.Scope, []string{"openid", "profile"}) {
+		t.Fatalf("unexpected access token claims or scopes: %+v", payload)
+	}
+
+	for _, tc := range []struct {
+		name   string
+		offset int
+	}{
+		{"ciphertext", headerLen},
+		{"tag", len(raw) - 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tampered := append([]byte(nil), raw...)
+			tampered[tc.offset] ^= 1
+			token := base64.RawURLEncoding.EncodeToString(tampered)
+			if _, err := e.p.sealer.open(token); err == nil {
+				t.Error("sealer accepted tampered access token")
+			}
+			if st, body := e.userinfo(token); st != http.StatusUnauthorized || body["error"] != "invalid_token" {
+				t.Errorf("userinfo accepted tampered access token: status %d, body %v", st, body)
+			}
+		})
 	}
 }
 
