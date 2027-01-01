@@ -1,6 +1,6 @@
 # Demo stack: the bridge in demo mode against its built-in fixture upstream
-# (no Smart-ID account or network access needed) and a sample relying party.
-#   docker compose up --build   then open http://localhost:8081
+# (no Smart-ID account or external runtime access needed) and a sample relying party.
+#   docker compose up   then open http://localhost:8081
 # For the real Smart-ID demo environment, set EIDBRIDGE_SMARTID_ENV=demo and
 # use a Smart-ID demo app account (see README).
 services:
@@ -43,4 +43,4 @@ services:
 secrets:
   # Optional CA bundle for builds behind a TLS-intercepting proxy; empty by default.
   extra_ca:
-    file: ${EXTRA_CA_FILE:-/dev/null}
+    file: ${EXTRA_CA_FILE:-./docker/empty-ca.crt}
