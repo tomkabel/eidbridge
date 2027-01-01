@@ -190,16 +190,26 @@ jobs:
             docker run --rm "$image" --listen 0.0.0.0:8090 > "$work/refusal.log" 2>&1 || rc=$?
             [ "$rc" = 2 ]
             grep -q 'without --allow-remote' "$work/refusal.log"
+            # The 0700 parent keeps host access private. Give the runtime UID
+            # ownership and the runner's group access for verification/cleanup.
+            state="$(mktemp -d "$work/state.XXXXXX")"
+            chmod 0770 "$state"
+            sudo chown "65532:$(id -g)" "$state"
             docker run -d --network host --read-only --cap-drop ALL --name "$name" \
-              --tmpfs /state:rw,mode=0700,uid=65532,gid=65532 "$image" \
+              --mount "type=bind,src=$state,dst=/state" "$image" \
               --listen 127.0.0.1:18090 --ca-out /state/ca.pem --auto PNOEE-40404040009-MOCK-Q
-            for attempt in $(seq 1 30); do
-              if curl -fsS http://127.0.0.1:18090/_mock/sessions > "$work/sessions.json"; then break; fi
+            ready=0
+            for _attempt in $(seq 1 30); do
+              if curl -fsS --connect-timeout 1 --max-time 2 http://127.0.0.1:18090/_mock/sessions > "$work/sessions.json"; then
+                ready=1
+                break
+              fi
               sleep 1
             done
-            curl -fsS http://127.0.0.1:18090/_mock/sessions | jq -e '.pending == []'
-            docker cp "$name:/state/ca.pem" "$work/ca.pem"
-            [ "$(grep -c 'BEGIN CERTIFICATE' "$work/ca.pem")" = 2 ]
+            [ "$ready" = 1 ]
+            jq -e '.pending == []' "$work/sessions.json"
+            [ -s "$state/ca.pem" ]
+            [ "$(grep -c '^-----BEGIN CERTIFICATE-----$' "$state/ca.pem")" = 2 ]
             docker rm -f "$name"
           done
 
