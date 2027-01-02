@@ -693,6 +693,17 @@ func (c *Config) smartIDInvariants() error {
 	case s.Env != "demo" && s.Env != "production" && s.Env != "mock":
 		return errors.New("config: EIDBRIDGE_SMARTID_ENV must be demo, production or mock")
 	}
+	// Device text is validated in every mode, including the fixture upstream.
+	if _, err := smartid.Interactions(s.DisplayText); err != nil {
+		return fmt.Errorf("config: EIDBRIDGE_SMARTID_DISPLAY_TEXT: %w", err)
+	}
+	for _, cl := range c.Clients {
+		for lang, txt := range cl.DisplayText {
+			if _, err := smartid.Interactions(txt); err != nil {
+				return fmt.Errorf("config: client %s display_text[%s]: %w", cl.ID, lang, err)
+			}
+		}
+	}
 	if s.Env == "mock" {
 		if !c.Demo {
 			return errors.New("config: EIDBRIDGE_SMARTID_ENV=mock is demo-only")
@@ -743,16 +754,6 @@ func (c *Config) smartIDInvariants() error {
 	}
 	if s.CertLevel != smartid.LevelAdvanced && s.CertLevel != smartid.LevelQualified {
 		return errors.New("config: EIDBRIDGE_SMARTID_CERT_LEVEL must be ADVANCED or QUALIFIED")
-	}
-	if _, err := smartid.Interactions(s.DisplayText); err != nil {
-		return fmt.Errorf("config: EIDBRIDGE_SMARTID_DISPLAY_TEXT: %w", err)
-	}
-	for _, cl := range c.Clients {
-		for lang, txt := range cl.DisplayText {
-			if _, err := smartid.Interactions(txt); err != nil {
-				return fmt.Errorf("config: client %s display_text[%s]: %w", cl.ID, lang, err)
-			}
-		}
 	}
 	if len(s.Flows) == 0 {
 		return errors.New("config: EIDBRIDGE_SMARTID_FLOWS is empty")

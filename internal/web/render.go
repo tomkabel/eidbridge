@@ -64,15 +64,26 @@ func (s *Server) locale(r *http.Request, uiLocales []string) string {
 			return l
 		}
 	}
-	header := strings.Join(r.Header.Values("Accept-Language"), ",")
+	entries := strings.Split(strings.Join(r.Header.Values("Accept-Language"), ","), ",")
 	// Validate raw qualities before the parser drops nonpositive values.
 	// Zero is valid; negative, nonfinite and malformed weights are not.
-	for _, entry := range strings.Split(header, ",") {
-		if _, weight, ok := strings.Cut(entry, ";"); ok && !acceptLanguageWeight.MatchString(strings.TrimSpace(weight)) {
+	for i, entry := range entries {
+		tag, weight, ok := strings.Cut(entry, ";")
+		if !ok {
+			continue
+		}
+		weight = strings.TrimSpace(weight)
+		// HTTP parameter names are case-insensitive, but x/text expects q.
+		// Normalize only the parameter name, retaining the language tag.
+		if strings.HasPrefix(weight, "Q") {
+			weight = "q" + weight[1:]
+		}
+		if !acceptLanguageWeight.MatchString(weight) {
 			return s.cfg.DefaultLocale
 		}
+		entries[i] = tag + ";" + weight
 	}
-	tags, _, err := language.ParseAcceptLanguage(header)
+	tags, _, err := language.ParseAcceptLanguage(strings.Join(entries, ","))
 	if err == nil {
 		for _, tag := range tags {
 			if l := primary(tag.String()); catalogs[l] != nil {
