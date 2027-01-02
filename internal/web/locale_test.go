@@ -18,24 +18,47 @@ func TestLocaleNegotiationHTMLAndStart(t *testing.T) {
 		started <- r
 		return authntest.Success
 	}
-	for _, tc := range []struct{ name, ui, header, want string }{
-		{"ui precedence", "ru-RU et", "et;q=1, ru;q=0", "ru"},
-		{"first supported ui", "de-DE lt-LT et", "en", "lt"},
-		{"weighted", "", "et;q=0.2, ru-RU;q=0.9, en;q=0.5", "ru"},
-		{"implicit weight", "", "et;q=0.4, lt-LT", "lt"},
-		{"tie keeps order", "", "lt-LT;q=0.7, et;q=0.7", "lt"},
-		{"regional and case", "", "ET-ee", "et"},
-		{"unsupported high weight", "de", "fr;q=1, ru-RU;q=0.6, et;q=0.5", "ru"},
-		{"zero excluded", "", "et;q=0, ru;q=0.5", "ru"},
-		{"only zero", "", "et;q=0, ru;q=0", "lv"},
-		{"unsupported", "de", "de-DE, fr;q=0.5", "lv"},
-		{"wildcard", "", "*;q=1, et;q=0.5", "et"},
-		{"empty", "", "", "lv"},
-		{"invalid weight", "", "et;q=bad", "lv"},
-		{"invalid after supported", "", "et;q=0.8, ??;q=0.5", "lv"},
-		{"negative", "", "et;q=-0.1", "lv"},
-		{"out of range", "", "et;q=1.5", "lv"},
-		{"not a number", "", "et;q=NaN", "lv"},
+	for _, tc := range []struct {
+		name, ui string
+		headers  []string
+		want     string
+	}{
+		{"ui precedence", "ru-RU et", []string{"et;q=1, ru;q=0"}, "ru"},
+		{"ui overrides invalid header", "ru-RU et", []string{"et;q=-0.1, ru;q=0.5"}, "ru"},
+		{"first supported ui", "de-DE lt-LT et", []string{"en"}, "lt"},
+		{"weighted", "", []string{"et;q=0.2, ru-RU;q=0.9, en;q=0.5"}, "ru"},
+		{"implicit weight", "", []string{"et;q=0.4, lt-LT"}, "lt"},
+		{"tie keeps order", "", []string{"lt-LT;q=0.7, et;q=0.7"}, "lt"},
+		{"regional and case", "", []string{"ET-ee"}, "et"},
+		{"unsupported high weight", "de", []string{"fr;q=1, ru-RU;q=0.6, et;q=0.5"}, "ru"},
+		{"zero excluded", "", []string{"et;q=0, ru;q=0.5"}, "ru"},
+		{"fractional zero excluded", "", []string{"et;q=0.000, ru;q=0.500"}, "ru"},
+		{"weight boundaries", "", []string{"ru;q=0, et;q=1.000"}, "et"},
+		{"whitespace around weight", "", []string{"et; q = 0.2, ru; q=0.5"}, "ru"},
+		{"only zero", "", []string{"et;q=0, ru;q=0"}, "lv"},
+		{"unsupported", "de", []string{"de-DE, fr;q=0.5"}, "lv"},
+		{"wildcard", "", []string{"*;q=1, et;q=0.5"}, "et"},
+		{"empty", "", nil, "lv"},
+		{"invalid weight", "", []string{"et;q=bad"}, "lv"},
+		{"invalid after supported", "", []string{"et;q=0.8, ??;q=0.5"}, "lv"},
+		{"negative", "", []string{"et;q=-0.1"}, "lv"},
+		{"mixed negative", "", []string{"et;q=-0.1, ru;q=0.5"}, "lv"},
+		{"negative after valid", "", []string{"ru;q=0.5, et;q=-0.1"}, "lv"},
+		{"unsupported negative", "de", []string{"fr;q=-0.1, ru;q=0.5"}, "lv"},
+		{"mixed negative infinity", "", []string{"et;q=-Inf, ru;q=0.5"}, "lv"},
+		{"mixed negative underflow", "", []string{"et;q=-1e-999, ru;q=0.5"}, "lv"},
+		{"mixed negative zero", "", []string{"et;q=-0, ru;q=0.5"}, "lv"},
+		{"out of range", "", []string{"et;q=1.5"}, "lv"},
+		{"mixed positive infinity", "", []string{"et;q=+Inf, ru;q=0.5"}, "lv"},
+		{"not a number", "", []string{"et;q=NaN, ru;q=0.5"}, "lv"},
+		{"mixed malformed weight", "", []string{"et;q=bad, ru;q=0.5"}, "lv"},
+		{"empty weight parameter", "", []string{"et;, ru;q=0.5"}, "lv"},
+		{"excess precision", "", []string{"et;q=0.0000, ru;q=0.5"}, "lv"},
+		{"exponent weight", "", []string{"et;q=5e-1, ru;q=0.9"}, "lv"},
+		{"multiple weighted lines", "", []string{"et;q=0.2", "ru-RU;q=0.9, en;q=0.5"}, "ru"},
+		{"multiple tied lines", "", []string{"lt-LT;q=0.7", "et;q=0.7"}, "lt"},
+		{"multiple zero lines", "", []string{"et;q=0", "ru;q=0.5"}, "ru"},
+		{"multiple invalid lines", "", []string{"ru;q=0.5", "et;q=-0.1"}, "lv"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b := e.browser()
@@ -44,7 +67,9 @@ func TestLocaleNegotiationHTMLAndStart(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			req.Header.Set("Accept-Language", tc.header)
+			for _, header := range tc.headers {
+				req.Header.Add("Accept-Language", header)
+			}
 			resp, err := b.nr.Do(req)
 			if err != nil {
 				t.Fatal(err)

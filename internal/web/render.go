@@ -11,6 +11,7 @@ import (
 	"image/png"
 	"net/http"
 	"path"
+	"regexp"
 	"strings"
 	"time"
 
@@ -52,6 +53,9 @@ func t(lang, key string) string {
 	return key
 }
 
+// HTTP quality values range from 0 to 1, with at most three fractional digits.
+var acceptLanguageWeight = regexp.MustCompile(`^q[ \t]*=[ \t]*(0(\.[0-9]{0,3})?|1(\.0{0,3})?)$`)
+
 // locale applies ui_locales in order, then positive Accept-Language weights
 // in descending order (stable on ties), then the default (UX-DR-005).
 func (s *Server) locale(r *http.Request, uiLocales []string) string {
@@ -60,15 +64,16 @@ func (s *Server) locale(r *http.Request, uiLocales []string) string {
 			return l
 		}
 	}
-	tags, weights, err := language.ParseAcceptLanguage(strings.Join(r.Header.Values("Accept-Language"), ","))
-	if err == nil {
-		// The parser is deliberately permissive about weights. Reject those
-		// outside the HTTP range, including NaN and infinity.
-		for _, weight := range weights {
-			if !(weight > 0 && weight <= 1) {
-				return s.cfg.DefaultLocale
-			}
+	header := strings.Join(r.Header.Values("Accept-Language"), ",")
+	// Validate raw qualities before the parser drops nonpositive values.
+	// Zero is valid; negative, nonfinite and malformed weights are not.
+	for _, entry := range strings.Split(header, ",") {
+		if _, weight, ok := strings.Cut(entry, ";"); ok && !acceptLanguageWeight.MatchString(strings.TrimSpace(weight)) {
+			return s.cfg.DefaultLocale
 		}
+	}
+	tags, _, err := language.ParseAcceptLanguage(header)
+	if err == nil {
 		for _, tag := range tags {
 			if l := primary(tag.String()); catalogs[l] != nil {
 				return l
