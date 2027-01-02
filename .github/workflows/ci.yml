@@ -279,5 +279,11 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: integrations/keycloak/pom.xml
       - name: Keycloak (two majors), authentik, Zitadel against the standalone mock
         run: go test -tags e2e -count=1 -v ./test/e2e/...

@@ -3,6 +3,12 @@
 package e2e
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"strings"
@@ -16,7 +22,88 @@ const (
 	zitPGPort = 18433
 	zitImage  = "ghcr.io/zitadel/zitadel:v4.20.5@sha256:cb21fe73badfe44972bb24a66cf0ebce6a8dc63ab8ed24567af6b731bd8bbf45"
 	zitApp    = "http://localhost:18083/zitadel-cb"
+
+	zitadelSessionTimeout       = 10 * time.Second
+	zitadelSessionRetryInterval = 100 * time.Millisecond
 )
+
+type zitadelSession struct {
+	SessionID    string `json:"sessionId"`
+	SessionToken string `json:"sessionToken"`
+}
+
+// createZitadelSession tolerates only the known new-user read-model lag. The
+// deadline covers the entire operation, including HTTP requests and body reads.
+func (a *jsonAPI) createZitadelSession(ctx context.Context, id, token, userID string) (zitadelSession, error) {
+	ctx, cancel := context.WithTimeout(ctx, zitadelSessionTimeout)
+	defer cancel()
+	data, err := json.Marshal(map[string]any{"checks": map[string]any{
+		"idpIntent": map[string]string{"idpIntentId": id, "idpIntentToken": token},
+		"user":      map[string]string{"userId": userID},
+	}})
+	if err != nil {
+		return zitadelSession{}, fmt.Errorf("POST /v2/sessions: encode: %w", err)
+	}
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	last := "none"
+	for {
+		if err := ctx.Err(); err != nil {
+			return zitadelSession{}, fmt.Errorf("POST /v2/sessions: %w (last response: %s)", err, last)
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.base+"/v2/sessions", bytes.NewReader(data))
+		if err != nil {
+			return zitadelSession{}, fmt.Errorf("POST /v2/sessions: %w", err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json")
+		if a.auth != "" {
+			req.Header.Set("Authorization", a.auth)
+		}
+		for k, v := range a.extra {
+			req.Header.Set(k, v)
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			return zitadelSession{}, fmt.Errorf("POST /v2/sessions: %w (last response: %s)", err, last)
+		}
+		body, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if err != nil {
+			return zitadelSession{}, fmt.Errorf("POST /v2/sessions: HTTP %d: read response: %w (last response: %s)", resp.StatusCode, err, last)
+		}
+		if err := ctx.Err(); err != nil {
+			return zitadelSession{}, fmt.Errorf("POST /v2/sessions: %w (last response: %s)", err, last)
+		}
+		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+			var session zitadelSession
+			if err := json.Unmarshal(body, &session); err != nil {
+				return zitadelSession{}, fmt.Errorf("POST /v2/sessions: HTTP %d: decode: %w: %.500s", resp.StatusCode, err, body)
+			}
+			if session.SessionID == "" || session.SessionToken == "" {
+				return zitadelSession{}, fmt.Errorf("POST /v2/sessions: HTTP %d: missing sessionId or sessionToken", resp.StatusCode)
+			}
+			return session, nil
+		}
+		last = fmt.Sprintf("HTTP %d: %.500s", resp.StatusCode, body)
+		var failure struct {
+			Code    int    `json:"code"`
+			Message string `json:"message"`
+		}
+		if resp.StatusCode != http.StatusNotFound || json.Unmarshal(body, &failure) != nil ||
+			failure.Code != 5 || !strings.HasSuffix(failure.Message, "(QUERY-Dfbg2)") {
+			return zitadelSession{}, fmt.Errorf("POST /v2/sessions: %s", last)
+		}
+		timer := time.NewTimer(zitadelSessionRetryInterval)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return zitadelSession{}, fmt.Errorf("POST /v2/sessions: %w (last response: %s)", ctx.Err(), last)
+		case <-timer.C:
+		}
+	}
+}
 
 func TestZitadel(t *testing.T) {
 	requireDocker(t)
@@ -103,10 +190,10 @@ func TestZitadel(t *testing.T) {
 		return id, token, user, res
 	}
 	login := func(id, token, userID string) string {
-		var sess struct{ SessionID, SessionToken string }
-		chk := map[string]any{"idpIntent": map[string]string{"idpIntentId": id, "idpIntentToken": token}}
-		chk["user"] = map[string]string{"userId": userID}
-		api.Must("POST", "/v2/sessions", map[string]any{"checks": chk}, &sess)
+		sess, err := api.createZitadelSession(t.Context(), id, token, userID)
+		if err != nil {
+			t.Fatal(err)
+		}
 		var got struct {
 			Session struct {
 				Factors struct {
