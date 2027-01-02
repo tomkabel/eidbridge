@@ -122,10 +122,79 @@ Pitfall found while building it: in DSS 6.5.1 `setSigningCertificate` resets the
 
 ### Limits of the example validation
 
-- **`validate` is not an independent validator.** It uses the same library (DSS) that built the container, so a shared misreading of a standard would pass on both sides. No independent, non-DSS full XAdES/ASiC validator was run.
+- **`validate` is not an independent validator.** It uses the same library (DSS) that built the container, so a shared misreading of a standard would pass on both sides. The DigiDoc++ investigation below did not establish full independent validation under synthetic trust.
 - `check_container.py` is a second implementation of only these pieces: ZIP layout and `mimetype`, the document and SignedProperties reference digests, and the RSASSA-PSS signature value over the canonical `SignedInfo`. It does not check the certificate chain, validity, key usage, policy or signed-property semantics.
 - With the DSS default policy the result is INDETERMINATE (no revocation data), because the mock publishes no OCSP or CRL. `validate --no-revocation true` loads the same default policy and sets only the revocation-availability checks to IGNORE. That relaxation is for the mock only.
 - The mock certificate is synthetic. Nothing here is a qualified signature or has legal effect.
+
+### Independent validation investigation (issue 28, 2027-01-02)
+
+**Status: incomplete.** The fixture container was opened by a non-DSS ASiC/XAdES
+implementation, and that implementation detected both content and signature-value
+tampering. It did **not** accept the original container under synthetic test trust.
+These observations do not close the independent-validation acceptance gap. There
+is no independent acceptance runner or CI job, and the Python checker remains a
+structural/cryptographic check of selected fields only.
+
+The installed package was `libdigidocpp 4.6.0.0+73a2d11+714f1b6-1`;
+`digidoc-tool` and `digidoc::version()` both reported `4.6.0.0`, while
+`pkg-config --modversion libdigidocpp` reported `4.6.0`. This identifies the
+installed build; the observations are not a compatibility claim about every
+DigiDoc++ release. Its man page, `/etc/digidocpp/digidocpp.conf`, and public headers
+in `/usr/include/digidocpp` were inspected before running it.
+
+The existing example was run against its real local fixture bridge with Go
+1.27.5, OpenJDK 27.0.1.1, Maven 3.10.2, DSS 6.5.1, Python 3.14.10, lxml 6.2.1,
+and cryptography 51.0.1. A temporary copy of `run.sh` retained its private working
+directory after stopping the processes; signing and validation commands were
+unchanged. Its exit status was 0: DSS with the example's revocation relaxation
+returned `TOTAL_PASSED`, default DSS policy returned `INDETERMINATE` /
+`CERTIFICATE_CHAIN_GENERAL_FAILURE`, and DSS plus the Python checker rejected
+the content-tampered copy. This establishes the fixture used in the investigation,
+not independent acceptance.
+
+The native attempts had two distinct outcomes:
+
+| Attempt | Exit | Observation |
+|---|---|---|
+| `digidoc-tool open --offline --warnings=error --nocolor sample.asice` with isolated configuration/cache | 1 | Initialization failed: `TSL eu-lotl.xml signature is invalid`, then `Signature is signed with untrusted certificate`. Container validation was not reached. |
+| Temporary C++ probe using `Container::openPtr` and `Signature::validate()` on the original | 1 | Opened one data file and one signature, reported profile `BES`; validation reported `unable to get local issuer certificate` (code 10) and `UnsignedProperties block 'UnsignedSignatureProperties' is missing.` (code 0). |
+| Same probe, one bit flipped in `sample.txt` | 1 | Also reported `data and digest do not match`, `Failed to validate Reference 'sample.txt'`, and `Failed to validate signature`. |
+| Same probe, one bit flipped in the decoded `ds:SignatureValue` | 1 | Also reported `rsa-pss-sha256` / `Signature verification failed` and `Failed to validate signature`. |
+
+All native processes ran in a network namespace without external connectivity,
+inside the inherited batch resource scope. For the CLI, private bind mounts
+provided `/root` and the configuration file; changing `HOME` alone was insufficient
+because it resolved the home directory through the user database. The temporary
+configuration set `tsl.autoupdate=false`, `tsl.onlineDigest=false`, a private
+`tsl.cache`, and `tsl.timeOut=1`. `--offline` alone only disables SiVa fallback;
+it does not disable TSL initialization. A syscall trace of the isolated CLI
+initialization showed no network calls. No user configuration or trust cache was
+changed, and no document was sent to a service.
+
+The probe was compiled with
+`c++ -std=c++17 -Wall -Wextra -Werror probe.cpp -o probe $(pkg-config --cflags --libs libdigidocpp)`.
+It used `ConfCurrent` overrides for a private cache, disabled TSL updates/digests,
+an empty TSL URL and certificate list, and no validation service or OCSP URL;
+`ContainerOpenCB::validateOnline()` returned false. Initialization consequently
+failed with `Document is empty`. The probe recorded that failure and continued
+**only to collect diagnostics**, always exiting 1. Its trace showed no network
+calls or access to the user's DigiDoc++ configuration/cache. It is not a shipped
+validator, and neither its initialization failure nor its validation errors were
+ignored to manufacture a pass.
+
+The public configuration API inspected here exposes TSL URL/signing-certificate
+settings, not a direct PEM document-validation trust store. `TSLCerts()` supplies
+certificates for authenticating a trusted list; passing the fixture CA there
+would not by itself trust the document signer. No authenticated synthetic TSL
+was established, and no OCSP, timestamp, or unsigned validation material was
+fabricated. The missing unsigned-properties diagnostic is recorded as an
+interoperability limitation of this attempt, not proof that DSS emitted an
+invalid XAdES-B container. A future acceptance runner needs an independent
+validator that actually accepts this baseline format under explicit synthetic
+trust, then rejects both tampered variants. Trust/profile errors alone must
+remain failures. Production trust, revocation checks, signing authentication,
+and qualified/legal assurance are unchanged.
 
 ### Results observed on 2026-11-20
 
