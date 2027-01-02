@@ -109,12 +109,25 @@ docker compose down -v
 EIDBRIDGE_SMARTID_ENV=mock docker compose up
 ```
 
-**Human acceptance: UNVERIFIED.** A person must complete one physical demo-app
-QR scan and see claims within five minutes. Record the tested revision, app and
-platform versions, elapsed time and pass/fail without publishing account data.
-No person or device was available for this change. Neither the fixture run nor
-the screenshot below replaces that check. Keep the issue-14 PR a **draft** while
-this gate is unmet, even if hosted CI passes.
+### Physical scan record
+
+A person scanned the QR with the Smart-ID demo app and approved the login on
+2027-01-02. The bridge verified the response, and the sample relying party's code
+exchange succeeded 20.7 seconds after the login started, within the five-minute
+limit.
+
+| Detail | Value |
+| --- | --- |
+| Revision | `aac65a73be324b10f0913c4a436f0a74208eb74e` |
+| Phone | OnePlus CPH2609, Android 16 |
+| App | Smart-ID demo 34.5.915 |
+| Login started to response verified | 20.0 seconds |
+| Login started to code exchange | 20.7 seconds (not including build/startup) |
+| Runtime | Both images built from a clean clone, started with `podman run` 6.2.1 on ports 18080 and 18081 |
+
+The times come from the bridge log, which does not record the claims page itself.
+This run did not use `docker compose up`. CI covers that command with the fixture
+only. No account data was recorded.
 
 ## Run from source without Docker
 

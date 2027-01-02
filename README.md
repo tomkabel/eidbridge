@@ -57,10 +57,9 @@ EIDBRIDGE_SMARTID_ENV=demo docker compose up
 ```
 
 Visit http://localhost:8081 again and scan the QR with the demo app. See the
-[public demo instructions and acceptance gate](docs/demo.md#public-smart-id-demo-opt-in).
-**Human acceptance is unverified:** a physical demo-app QR scan showing claims
-within five minutes still needs a person and device. The synthetic screenshot
-does not satisfy that gate; the issue-14 PR must remain a draft until it is met.
+[public demo instructions](docs/demo.md#public-smart-id-demo-opt-in).
+A physical demo-app scan completed in 20.7 seconds on 2027-01-02; see the
+[scan record](docs/demo.md#physical-scan-record) for the setup and its limits.
 
 To run without Docker now, build the bridge and sample RP from this checkout
 using Go; follow the [native source instructions](docs/demo.md#run-from-source-without-docker).
@@ -71,7 +70,7 @@ owner-approved release (issue #1); see [future release use](docs/demo.md#future-
 
 ## Documentation
 
-- [Demo quick start, native commands and acceptance status](docs/demo.md)
+- [Demo quick start, native commands and scan record](docs/demo.md)
 - [Legal stance and clean-room rules](docs/legal.md) · [Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md)
 - [Security design and logging](docs/security.md) · [Personal data flow (for DPIAs)](docs/data-flow.md)
 - [Configuration reference](docs/configuration.md) · [Doctor command](docs/doctor.md) · [Offline mock RP API](docs/mock.md) · [Maintenance runbook](docs/api-tracking.md) · [Changelog](CHANGELOG.md)
