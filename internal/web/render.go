@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/tomkabel/eidbridge/internal/authn"
+	"golang.org/x/text/language"
 	"rsc.io/qr"
 )
 
@@ -51,18 +52,27 @@ func t(lang, key string) string {
 	return key
 }
 
-// locale applies ui_locales, then Accept-Language, then the default
-// (UX-DR-005).
+// locale applies ui_locales in order, then positive Accept-Language weights
+// in descending order (stable on ties), then the default (UX-DR-005).
 func (s *Server) locale(r *http.Request, uiLocales []string) string {
 	for _, l := range uiLocales {
 		if l = primary(l); catalogs[l] != nil {
 			return l
 		}
 	}
-	for _, part := range strings.Split(r.Header.Get("Accept-Language"), ",") {
-		tag := strings.TrimSpace(strings.SplitN(part, ";", 2)[0])
-		if l := primary(tag); catalogs[l] != nil {
-			return l
+	tags, weights, err := language.ParseAcceptLanguage(strings.Join(r.Header.Values("Accept-Language"), ","))
+	if err == nil {
+		// The parser is deliberately permissive about weights. Reject those
+		// outside the HTTP range, including NaN and infinity.
+		for _, weight := range weights {
+			if !(weight > 0 && weight <= 1) {
+				return s.cfg.DefaultLocale
+			}
+		}
+		for _, tag := range tags {
+			if l := primary(tag.String()); catalogs[l] != nil {
+				return l
+			}
 		}
 	}
 	return s.cfg.DefaultLocale

@@ -86,3 +86,40 @@ Mode has no default. Demo mode uses the demo defaults below; production requires
 | `EIDBRIDGE_WEBEID_DISALLOWED_POLICIES` | `1.3.6.1.4.1.10015.18.1,1.3.6.1.4.1.10015.17.2` | no | dotted OIDs | Certificate policies a card certificate must not carry (default: Mobile-ID and Smart-ID). |
 
 Method-specific variables for Web eID, the EUDI Wallet and RP API v2 are listed in their guides under [docs/methods](methods/).
+
+## Client display text
+
+Each entry in the JSON array loaded from `EIDBRIDGE_CLIENTS_FILE` may include `display_text` (`clients[].display_text`), a map from ISO 639-1 language codes to device text:
+
+```json
+[
+  {
+    "client_id": "portal",
+    "client_secret": "file:/run/secrets/portal-client",
+    "token_endpoint_auth_method": "client_secret_basic",
+    "redirect_uris": ["https://portal.example/callback"],
+    "sub_mode": "pairwise",
+    "display_text": {
+      "en": "Log in to Example Portal",
+      "et": "Example Portal"
+    }
+  }
+]
+```
+
+For Smart-ID v3 authentication (QR, same-device and notification), text is selected in this order:
+
+1. This client's text for the selected UI language.
+2. This client's English (`en`) text.
+3. Global text for the selected UI language, if supplied to the method.
+4. Global English text. Deployment configuration supplies this through `EIDBRIDGE_SMARTID_DISPLAY_TEXT`.
+
+An English override is optional. A client without overrides keeps the global behavior; overrides from another client are never used. The selected UI language still controls the Smart-ID device-link language even when the text falls back to English.
+
+Every configured entry must contain 1–60 Unicode characters (code points, not bytes). Startup validates all entries, including languages or clients that have not been used. These overrides apply only to Smart-ID v3 authentication; they do not change Mobile-ID, legacy Smart-ID v2 or signing text.
+
+## Locale selection
+
+The supported UI languages are `en`, `et`, `lv`, `lt` and `ru`. The first supported value in OIDC `ui_locales` wins. Otherwise, supported `Accept-Language` preferences are considered by descending positive quality (`q`) weight; an omitted weight is 1, ties keep header order, and `q=0` entries are ignored. Regional tags map to their supported primary language (for example, `et-EE` selects `et`).
+
+If no supported preference remains, or the header cannot be parsed, the bridge uses `EIDBRIDGE_DEFAULT_LOCALE` (default `en`). The chosen locale is retained for the rendered flow and the method's start request.

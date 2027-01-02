@@ -222,7 +222,11 @@ func buildSmartID(cfg *config.Config, log *slog.Logger, a *App) (authn.Method, f
 		}
 	}
 	texts := map[string]string{"en": s.DisplayText}
-	m, err := smartid.NewMethod(smartid.MethodConfig{Client: c, Flows: s.Flows, DisplayText: texts, IsDemo: cfg.Demo})
+	clientTexts := make(map[string]map[string]string, len(cfg.Clients))
+	for _, client := range cfg.Clients {
+		clientTexts[client.ID] = client.DisplayText
+	}
+	m, err := smartid.NewMethod(smartid.MethodConfig{Client: c, Flows: s.Flows, DisplayText: texts, ClientDisplayText: clientTexts, IsDemo: cfg.Demo})
 	return m, closer, err
 }
 
