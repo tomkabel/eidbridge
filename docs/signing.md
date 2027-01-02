@@ -129,72 +129,38 @@ Pitfall found while building it: in DSS 6.5.1 `setSigningCertificate` resets the
 
 ### Independent validation investigation (issue 28, 2027-01-02)
 
-**Status: incomplete.** The fixture container was opened by a non-DSS ASiC/XAdES
-implementation, and that implementation detected both content and signature-value
-tampering. It did **not** accept the original container under synthetic test trust.
-These observations do not close the independent-validation acceptance gap. There
-is no independent acceptance runner or CI job, and the Python checker remains a
-structural/cryptographic check of selected fields only.
+**Issue 28 remains incomplete.** No repeatable independent acceptance procedure,
+validator runner, or CI job is shipped. This is a record of an observed
+investigation, not runnable guidance or evidence that AC2 has passed.
 
-The installed package was `libdigidocpp 4.6.0.0+73a2d11+714f1b6-1`;
-`digidoc-tool` and `digidoc::version()` both reported `4.6.0.0`, while
-`pkg-config --modversion libdigidocpp` reported `4.6.0`. This identifies the
-installed build; the observations are not a compatibility claim about every
-DigiDoc++ release. Its man page, `/etc/digidocpp/digidocpp.conf`, and public headers
-in `/usr/include/digidocpp` were inspected before running it.
+A container generated through the real fixture bridge signing API was examined
+with installed package `libdigidocpp 4.6.0.0+73a2d11+714f1b6-1`;
+the runtime and `digidoc-tool` both reported `4.6.0.0`.
 
-The existing example was run against its real local fixture bridge with Go
-1.27.5, OpenJDK 27.0.1.1, Maven 3.10.2, DSS 6.5.1, Python 3.14.10, lxml 6.2.1,
-and cryptography 51.0.1. A temporary copy of `run.sh` retained its private working
-directory after stopping the processes; signing and validation commands were
-unchanged. Its exit status was 0: DSS with the example's revocation relaxation
-returned `TOTAL_PASSED`, default DSS policy returned `INDETERMINATE` /
-`CERTIFICATE_CHAIN_GENERAL_FAILURE`, and DSS plus the Python checker rejected
-the content-tampered copy. This establishes the fixture used in the investigation,
-not independent acceptance.
-
-The native attempts had two distinct outcomes:
-
-| Attempt | Exit | Observation |
+| Observed attempt | Exit | Result |
 |---|---|---|
-| `digidoc-tool open --offline --warnings=error --nocolor sample.asice` with isolated configuration/cache | 1 | Initialization failed: `TSL eu-lotl.xml signature is invalid`, then `Signature is signed with untrusted certificate`. Container validation was not reached. |
-| Temporary C++ probe using `Container::openPtr` and `Signature::validate()` on the original | 1 | Opened one data file and one signature, reported profile `BES`; validation reported `unable to get local issuer certificate` (code 10) and `UnsignedProperties block 'UnsignedSignatureProperties' is missing.` (code 0). |
-| Same probe, one bit flipped in `sample.txt` | 1 | Also reported `data and digest do not match`, `Failed to validate Reference 'sample.txt'`, and `Failed to validate signature`. |
-| Same probe, one bit flipped in the decoded `ds:SignatureValue` | 1 | Also reported `rsa-pss-sha256` / `Signature verification failed` and `Failed to validate signature`. |
+| Native probe, original container | 1 | Opened the container; profile `BES`. Reported `unable to get local issuer certificate` and missing `UnsignedSignatureProperties`. |
+| Native probe, one content bit changed | 1 | Also detected a digest mismatch and failed reference validation for `sample.txt`. |
+| Native probe, one signature-value bit changed | 1 | Also detected `rsa-pss-sha256` signature verification failure. |
+| CLI | 1 | TSL initialization failed with `Signature is signed with untrusted certificate`; container validation was not reached. |
 
-All native processes ran in a network namespace without external connectivity,
-inside the inherited batch resource scope. For the CLI, private bind mounts
-provided `/root` and the configuration file; changing `HOME` alone was insufficient
-because it resolved the home directory through the user database. The temporary
-configuration set `tsl.autoupdate=false`, `tsl.onlineDigest=false`, a private
-`tsl.cache`, and `tsl.timeOut=1`. `--offline` alone only disables SiVa fallback;
-it does not disable TSL initialization. A syscall trace of the isolated CLI
-initialization showed no network calls. No user configuration or trust cache was
-changed, and no document was sent to a service.
+All native attempts failed. The temporary probe continued after initialization
+failed **only to collect diagnostics**, always exited 1, and was not an acceptance
+validator. Trust/profile failures and tamper detections do not supply the missing
+positive validation result.
 
-The probe was compiled with
-`c++ -std=c++17 -Wall -Wextra -Werror probe.cpp -o probe $(pkg-config --cflags --libs libdigidocpp)`.
-It used `ConfCurrent` overrides for a private cache, disabled TSL updates/digests,
-an empty TSL URL and certificate list, and no validation service or OCSP URL;
-`ContainerOpenCB::validateOnline()` returned false. Initialization consequently
-failed with `Document is empty`. The probe recorded that failure and continued
-**only to collect diagnostics**, always exiting 1. Its trace showed no network
-calls or access to the user's DigiDoc++ configuration/cache. It is not a shipped
-validator, and neither its initialization failure nor its validation errors were
-ignored to manufacture a pass.
+Native processes used isolated configuration/cache and a network namespace.
+Traces showed no network calls or access to the user's DigiDoc++ configuration/cache;
+no user configuration was changed and no document was sent to a service.
+These observations do not prove that future validation is impossible or that
+DSS emitted an invalid XAdES-B container.
 
-The public configuration API inspected here exposes TSL URL/signing-certificate
-settings, not a direct PEM document-validation trust store. `TSLCerts()` supplies
-certificates for authenticating a trusted list; passing the fixture CA there
-would not by itself trust the document signer. No authenticated synthetic TSL
-was established, and no OCSP, timestamp, or unsigned validation material was
-fabricated. The missing unsigned-properties diagnostic is recorded as an
-interoperability limitation of this attempt, not proof that DSS emitted an
-invalid XAdES-B container. A future acceptance runner needs an independent
-validator that actually accepts this baseline format under explicit synthetic
-trust, then rejects both tampered variants. Trust/profile errors alone must
-remain failures. Production trust, revocation checks, signing authentication,
-and qualified/legal assurance are unchanged.
+Acceptance still needs a repeatable procedure that generates the container through
+the fixture bridge, obtains an independent full ASiC/XAdES **PASS for the original
+under explicit synthetic trust**, and **FAIL for both content and signature-value
+tampering**. Missing validators and trust/profile defects must fail closed.
+Production trust, revocation checks, and signing authentication must remain strict;
+synthetic-test acceptance would make no qualified-signature or legal-validity claim.
 
 ### Results observed on 2026-11-20
 
