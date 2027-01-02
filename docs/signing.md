@@ -122,10 +122,45 @@ Pitfall found while building it: in DSS 6.5.1 `setSigningCertificate` resets the
 
 ### Limits of the example validation
 
-- **`validate` is not an independent validator.** It uses the same library (DSS) that built the container, so a shared misreading of a standard would pass on both sides. No independent, non-DSS full XAdES/ASiC validator was run.
+- **`validate` is not an independent validator.** It uses the same library (DSS) that built the container, so a shared misreading of a standard would pass on both sides. The DigiDoc++ investigation below did not establish full independent validation under synthetic trust.
 - `check_container.py` is a second implementation of only these pieces: ZIP layout and `mimetype`, the document and SignedProperties reference digests, and the RSASSA-PSS signature value over the canonical `SignedInfo`. It does not check the certificate chain, validity, key usage, policy or signed-property semantics.
 - With the DSS default policy the result is INDETERMINATE (no revocation data), because the mock publishes no OCSP or CRL. `validate --no-revocation true` loads the same default policy and sets only the revocation-availability checks to IGNORE. That relaxation is for the mock only.
 - The mock certificate is synthetic. Nothing here is a qualified signature or has legal effect.
+
+### Independent validation investigation (issue 28, 2027-01-02)
+
+**Issue 28 remains incomplete.** No repeatable independent acceptance procedure,
+validator runner, or CI job is shipped. This is a record of an observed
+investigation, not runnable guidance or evidence that AC2 has passed.
+
+A container generated through the real fixture bridge signing API was examined
+with installed package `libdigidocpp 4.6.0.0+73a2d11+714f1b6-1`;
+the runtime and `digidoc-tool` both reported `4.6.0.0`.
+
+| Observed attempt | Exit | Result |
+|---|---|---|
+| Native probe, original container | 1 | Opened the container; profile `BES`. Reported `unable to get local issuer certificate` and missing `UnsignedSignatureProperties`. |
+| Native probe, one content bit changed | 1 | Also detected a digest mismatch and failed reference validation for `sample.txt`. |
+| Native probe, one signature-value bit changed | 1 | Also detected `rsa-pss-sha256` signature verification failure. |
+| CLI | 1 | TSL initialization failed with `Signature is signed with untrusted certificate`; container validation was not reached. |
+
+All native attempts failed. The temporary probe continued after initialization
+failed **only to collect diagnostics**, always exited 1, and was not an acceptance
+validator. Trust/profile failures and tamper detections do not supply the missing
+positive validation result.
+
+Native processes used isolated configuration/cache and a network namespace.
+Traces showed no network calls or access to the user's DigiDoc++ configuration/cache;
+no user configuration was changed and no document was sent to a service.
+These observations do not prove that future validation is impossible or that
+DSS emitted an invalid XAdES-B container.
+
+Acceptance still needs a repeatable procedure that generates the container through
+the fixture bridge, obtains an independent full ASiC/XAdES **PASS for the original
+under explicit synthetic trust**, and **FAIL for both content and signature-value
+tampering**. Missing validators and trust/profile defects must fail closed.
+Production trust, revocation checks, and signing authentication must remain strict;
+synthetic-test acceptance would make no qualified-signature or legal-validity claim.
 
 ### Results observed on 2026-11-20
 
