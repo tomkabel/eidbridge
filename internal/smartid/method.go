@@ -3,6 +3,8 @@ package smartid
 import (
 	"context"
 	"errors"
+	"fmt"
+	"maps"
 	"net/url"
 	"sync"
 	"time"
@@ -12,12 +14,13 @@ import (
 
 // MethodConfig wraps a Client as an authn.Method.
 type MethodConfig struct {
-	Client       *Client
-	Flows        []string          // subset of authn.FlowQR, FlowSameDevice, FlowNotification
-	DisplayText  map[string]string // per ISO 639-1 language; "en" required
-	IsDemo       bool
-	LongPoll     time.Duration                    // upstream timeoutMs per poll, default 10 s
-	NotifyLookup func(country, code string) error // optional extra validation hook
+	Client            *Client
+	Flows             []string                     // subset of authn.FlowQR, FlowSameDevice, FlowNotification
+	DisplayText       map[string]string            // global text per ISO 639-1 language; "en" required
+	ClientDisplayText map[string]map[string]string // optional text per client ID and ISO 639-1 language
+	IsDemo            bool
+	LongPoll          time.Duration                    // upstream timeoutMs per poll, default 10 s
+	NotifyLookup      func(country, code string) error // optional extra validation hook
 }
 
 // Method is the Smart-ID authn.Method.
@@ -36,10 +39,22 @@ func NewMethod(cfg MethodConfig) (*Method, error) {
 	if cfg.DisplayText["en"] == "" {
 		return nil, errors.New("smartid: English display text required")
 	}
+	// Keep a validated snapshot; callers may retain and reuse their maps.
+	cfg.DisplayText = maps.Clone(cfg.DisplayText)
 	for _, t := range cfg.DisplayText {
 		if _, err := Interactions(t); err != nil {
 			return nil, err
 		}
+	}
+	cfg.ClientDisplayText = maps.Clone(cfg.ClientDisplayText)
+	for client, texts := range cfg.ClientDisplayText {
+		texts = maps.Clone(texts)
+		for lang, text := range texts {
+			if _, err := Interactions(text); err != nil {
+				return nil, fmt.Errorf("smartid: client %q display text[%s]: %w", client, lang, err)
+			}
+		}
+		cfg.ClientDisplayText[client] = texts
 	}
 	if cfg.LongPoll == 0 {
 		cfg.LongPoll = 10 * time.Second
@@ -73,7 +88,14 @@ func (m *Method) Start(ctx context.Context, r authn.StartRequest) (authn.Pending
 	if !m.offers(r.Flow) {
 		return nil, &authn.Error{Reason: authn.ReasonInvalidInput, Detail: "flow not enabled"}
 	}
-	text := m.cfg.DisplayText[r.Lang]
+	texts := m.cfg.ClientDisplayText[r.ClientID]
+	text := texts[r.Lang]
+	if text == "" {
+		text = texts["en"]
+	}
+	if text == "" {
+		text = m.cfg.DisplayText[r.Lang]
+	}
 	if text == "" {
 		text = m.cfg.DisplayText["en"]
 	}

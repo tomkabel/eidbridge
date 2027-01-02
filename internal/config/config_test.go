@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/json"
 	"encoding/pem"
 	"math/big"
 	"os"
@@ -209,13 +210,130 @@ func TestPinPolicyThroughConfig(t *testing.T) {
 }
 
 func TestInteractionDisplayTextLimits(t *testing.T) {
-	if _, err := Load(envOf(map[string]string{"EIDBRIDGE_SMARTID_DISPLAY_TEXT": strings.Repeat("a", 61)}), true, root(t)); err == nil {
-		t.Fatal("61-character display text accepted")
-	}
 	m := prodEnv(t)
-	os.WriteFile(m["EIDBRIDGE_CLIENTS_FILE"], []byte(`[{"client_id":"kc","client_secret":"`+strings.Repeat("x", 40)+`","token_endpoint_auth_method":"client_secret_basic","redirect_uris":["https://kc.example/cb"],"sub_mode":"pairwise","display_text":{"et":"`+strings.Repeat("ä", 61)+`"}}]`), 0o600)
-	if _, err := Load(envOf(m), false, ""); err == nil {
-		t.Fatal("client display text over the protocol limit accepted")
+	for _, tc := range []struct {
+		name, text string
+		valid      bool
+	}{
+		{"60 ASCII", strings.Repeat("a", 60), true},
+		{"61 ASCII", strings.Repeat("a", 61), false},
+		{"60 Unicode", strings.Repeat("ä", 60), true},
+		{"61 Unicode", strings.Repeat("ä", 61), false},
+	} {
+		t.Run("global/"+tc.name, func(t *testing.T) {
+			_, err := Load(envOf(map[string]string{"EIDBRIDGE_SMARTID_DISPLAY_TEXT": tc.text}), true, root(t))
+			if (err == nil) != tc.valid {
+				t.Errorf("Load error = %v, want valid=%v", err, tc.valid)
+			}
+		})
+	}
+	for _, tc := range []struct {
+		name, text string
+		valid      bool
+	}{
+		{"empty", "", false},
+		{"60 ASCII", strings.Repeat("a", 60), true},
+		{"61 ASCII", strings.Repeat("a", 61), false},
+		{"60 Unicode", strings.Repeat("ä", 60), true},
+		{"61 Unicode", strings.Repeat("ä", 61), false},
+	} {
+		t.Run("client/"+tc.name, func(t *testing.T) {
+			clients := []map[string]any{}
+			for _, id := range []string{"first", "second"} {
+				texts := map[string]string{"en": "Log in"}
+				if id == "second" {
+					texts["et"] = tc.text
+				}
+				clients = append(clients, map[string]any{"client_id": id, "client_secret": strings.Repeat("x", 40),
+					"token_endpoint_auth_method": "client_secret_basic", "redirect_uris": []string{"https://kc.example/cb"},
+					"sub_mode": "pairwise", "display_text": texts})
+			}
+			b, err := json.Marshal(clients)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(m["EIDBRIDGE_CLIENTS_FILE"], b, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			_, err = Load(envOf(m), false, "")
+			if (err == nil) != tc.valid {
+				t.Errorf("Load error = %v, want valid=%v", err, tc.valid)
+			}
+			if err != nil && !strings.Contains(err.Error(), "client second display_text[et]") {
+				t.Errorf("error does not identify the invalid override: %v", err)
+			}
+		})
+	}
+}
+
+func TestDisplayTextLoadValidationInDemoAndMock(t *testing.T) {
+	for _, mode := range []string{"demo", "mock"} {
+		for _, scope := range []string{"global", "client"} {
+			for _, tc := range []struct {
+				name, text string
+				valid      bool
+			}{
+				{"empty", "", false},
+				{"60 ASCII", strings.Repeat("a", 60), true},
+				{"61 ASCII", strings.Repeat("a", 61), false},
+				{"60 Unicode", strings.Repeat("😀", 60), true},
+				{"61 Unicode", strings.Repeat("😀", 61), false},
+			} {
+				t.Run(mode+"/"+scope+"/"+tc.name, func(t *testing.T) {
+					env := map[string]string{"EIDBRIDGE_SMARTID_ENV": mode}
+					if mode == "mock" {
+						// The fixture still supplies its own trust and may use a
+						// host outside the normal demo upstream allow-list.
+						env["EIDBRIDGE_SMARTID_AUTH_CA_DIR"] = filepath.Join(t.TempDir(), "unused-ca")
+						env["EIDBRIDGE_SMARTID_BASE_URL"] = "https://mock.example.test/smart-id-rp"
+					}
+					wantErr := "EIDBRIDGE_SMARTID_DISPLAY_TEXT"
+					if scope == "global" {
+						env["EIDBRIDGE_SMARTID_DISPLAY_TEXT"] = tc.text
+					} else {
+						b, err := json.Marshal([]map[string]any{{
+							"client_id": "rp", "client_secret": strings.Repeat("x", 40),
+							"token_endpoint_auth_method": "client_secret_basic", "redirect_uris": []string{"https://rp.example/cb"},
+							"sub_mode": "pairwise", "display_text": map[string]string{"et": tc.text},
+						}})
+						if err != nil {
+							t.Fatal(err)
+						}
+						path := filepath.Join(t.TempDir(), "clients.json")
+						if err := os.WriteFile(path, b, 0o600); err != nil {
+							t.Fatal(err)
+						}
+						env["EIDBRIDGE_CLIENTS_FILE"] = path
+						wantErr = "client rp display_text[et]"
+					}
+					cfg, err := Load(envOf(env), true, root(t))
+					// Empty environment values mean "use the default", whereas
+					// empty JSON override values are explicit and invalid.
+					globalDefault := scope == "global" && tc.text == ""
+					if tc.valid || globalDefault {
+						if err != nil {
+							t.Fatal(err)
+						}
+						if mode == "mock" && cfg.SmartID.Trust != nil {
+							t.Fatal("mock configuration loaded external trust")
+						}
+						if globalDefault {
+							if cfg.SmartID.DisplayText != "Log in to the service" {
+								t.Fatalf("empty environment did not retain default text: %q", cfg.SmartID.DisplayText)
+							}
+							// Check that an actually empty resolved global text is
+							// rejected by the same invariant in either mode.
+							cfg.SmartID.DisplayText = ""
+							if err := cfg.smartIDInvariants(); err == nil || !strings.Contains(err.Error(), wantErr) {
+								t.Fatalf("empty resolved global text: %v", err)
+							}
+						}
+					} else if err == nil || !strings.Contains(err.Error(), wantErr) {
+						t.Fatalf("Load accepted invalid %s text or returned the wrong error: %v", scope, err)
+					}
+				})
+			}
+		}
 	}
 }
 
